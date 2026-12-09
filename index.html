@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<!--
+  UC ANR Connect alumni directory: a searchable wall of the companies from past
+  Connect field day cohorts, built to sit inside an iframe on the Drupal site
+  (a Tool page with "Tools Use iframe" on, or CKEditor's iFrame tool).
+
+  - The companies and field days live in alumni.js. Edit that file, not this one.
+  - Each company is a tile showing its logo (the name is there for screen readers, and
+    shows as text if a logo is missing).
+  - Selecting a tile makes that box grow in place, three columns wide and as tall as it
+    needs, with the details inside it in this order: name, what the company does, website,
+    technology, crops, headquarters, year founded and field days. The other tiles move
+    around it. One box is open at a time; the logo, Close or Escape shrinks it again.
+  - Where the browser supports view transitions the box grows and the tiles slide;
+    elsewhere, and with reduced motion on, the change is instant.
+  - Search matches the company name, what it does, crops, headquarters, technology,
+    year founded and field day. The two menus narrow by technology and by field day.
+  - Transparent background, so whatever is behind the frame shows through.
+  - Logos are named by "logo" in alumni.js and kept in logos/.
+  - The list scrolls inside the frame. Embed with width="100%" and a height of 900 or more.
+  - Company and guide links open in a new tab, so the directory stays where it is.
+  - ?q=, ?tech= and ?day= in the address preset the search and the menus.
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connect alumni directory · UC ANR Innovate</title>
+<style>
+  html, body { margin: 0; background: transparent; }
+  [hidden] { display: none !important; }
+  body { font: 16px/1.45 "Vegur", "Myriad Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: #212529; padding: 4px; }
+  * { box-sizing: border-box; }
+
+  /* controls */
+  .controls { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: end; }
+  label { display: block; margin: 0 0 6px; font-size: 14px; font-weight: 700; color: #003c61; }
+  input[type=search], select {
+    width: 100%; height: 46px; padding: 0 14px; border: 1px solid #adb5bd; border-radius: 4px;
+    font: inherit; color: #212529; background-color: #fff;
+  }
+  select { padding-right: 34px; appearance: none; -webkit-appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='%23343a40' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='m3 6 5 5 5-5'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 12px center; background-size: 14px; }
+  input[type=search]::placeholder { color: #6c757d; }
+  input[type=search]:hover, select:hover { border-color: #6c757d; }
+  input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid #fdbd10; outline-offset: 2px; }
+
+  .status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 16px 0 12px; min-height: 32px; }
+  .count { margin: 0; font-weight: 700; color: #003c61; }
+  .clear { padding: 4px 10px; border: 1px solid #adb5bd; border-radius: 4px; background: #fff; font: inherit; font-size: 14px; color: #003c61; cursor: pointer; }
+  .clear:hover { border-color: #003c61; background: #f1f5f8; }
+
+  /* the wall of tiles. Rows share one height so the open box can span a whole number of them;
+     "dense" lets the other tiles fill in around it */
+  .list { --row: 124px; list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-rows: minmax(var(--row), auto); grid-auto-flow: row dense; gap: 14px; }
+  .item { display: flex; position: relative; background: #fff; border: 1px solid #dee2e6; border-radius: 6px; }
+  .item:not(.open):hover { border-color: #8aa3b5; box-shadow: 0 2px 8px rgba(0, 60, 97, .10); }
+  .tile {
+    flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+    min-width: 0; padding: 18px 12px; background: transparent; border: 0; border-radius: 5px;
+    font: inherit; color: #003c61; text-align: center; cursor: pointer;
+  }
+  .tile-logo { display: flex; align-items: center; justify-content: center; width: 100%; height: 68px; }
+  .tile-logo img { display: block; max-width: 84%; max-height: 68px; width: auto; height: auto; object-fit: contain; }
+  .tile-name { font-size: 17px; line-height: 1.2; font-weight: 700; overflow-wrap: anywhere; }
+
+  /* the open box: the same tile, grown. Its place in the grid is set in the script */
+  .item.open { display: block; border-color: #003c61; box-shadow: inset 0 0 0 1px #003c61, 0 4px 14px rgba(0, 60, 97, .12); }
+  .box { padding: 18px 22px 18px; }
+  .item.open .tile { display: inline-flex; flex: none; align-items: flex-start; padding: 0; margin: 0 0 12px; max-width: calc(100% - 44px); }
+  .item.open .tile-logo { justify-content: flex-start; width: auto; height: 60px; }
+  .item.open .tile-logo img { max-width: 240px; max-height: 60px; }
+  .detail-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px 36px; align-items: start; }
+  h3 { margin: 0 0 8px; font-size: 22px; line-height: 1.2; font-weight: 700; color: #003c61; overflow-wrap: anywhere; }
+  .what { margin: 0 0 14px; font-size: 16px; color: #212529; }
+  .site { margin: 0; font-size: 16px; font-weight: 700; }
+  .site a { color: #005fae; text-decoration: none; }
+  .site a:hover { text-decoration: underline; }
+  .arrow { display: inline-block; margin-left: 2px; }
+  .days-wrap { margin-top: 8px; padding-top: 12px; border-top: 1px solid #e3e9ee; }
+  dl { margin: 0; font-size: 15px; color: #343a40; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; }
+  dl div { margin-bottom: 10px; }
+  .site { margin-bottom: 4px; }
+  dt { font-size: 12.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #5c6670; }
+  dd { margin: 1px 0 0; }
+  .days-label { margin: 0 0 6px; font-size: 12.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #5c6670; }
+  .days { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+  .days li { font-size: 14px; line-height: 1.3; }
+  .days a, .days span { display: inline-block; padding: 4px 10px; border-radius: 999px; background: #f4f7fa; border: 1px solid #c9d6e0; color: #003c61; text-decoration: none; white-space: nowrap; }
+  .days a:hover { border-color: #003c61; text-decoration: underline; }
+  .close { position: absolute; top: 10px; right: 10px; width: 36px; height: 36px; padding: 0; border: 1px solid transparent; border-radius: 4px; background: transparent; color: #003c61; cursor: pointer; }
+  .close:hover { border-color: #8aa3b5; background: #f4f7fa; }
+  .close svg { display: block; margin: auto; width: 18px; height: 18px; }
+
+  .empty { margin: 8px 0 0; padding: 28px 20px; border: 1px dashed #adb5bd; border-radius: 6px; text-align: center; color: #495057; }
+  .empty strong { display: block; margin-bottom: 4px; color: #003c61; font-size: 18px; }
+  .note { margin: 20px 0 4px; font-size: 13.5px; color: #5c6670; }
+  .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  @media (max-width: 999px) {
+    .list { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  }
+  @media (max-width: 899px) {
+    .controls { grid-template-columns: 1fr 1fr; }
+    .controls .search { grid-column: 1 / -1; }
+  }
+  @media (max-width: 759px) {
+    .list { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  }
+  @media (max-width: 619px) {
+    .detail-grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 519px) {
+    .list { --row: 104px; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .tile { padding: 14px 8px; gap: 10px; }
+    .tile-logo { height: 54px; }
+    .tile-logo img { max-height: 54px; }
+    .tile-name { font-size: 15.5px; }
+    .box { padding: 16px 16px 18px; }
+    h3 { font-size: 20px; }
+  }
+  @media (max-width: 379px) {
+    .controls { grid-template-columns: 1fr; }
+  }
+
+  /* the grow-and-slide, where the browser supports view transitions */
+  :root { view-transition-name: none; }
+  ::view-transition-group(*) { animation-duration: .3s; animation-timing-function: cubic-bezier(.2, .7, .2, 1); }
+  ::view-transition-image-pair(*) { overflow: clip; border-radius: 6px; }
+  ::view-transition-old(*), ::view-transition-new(*) { width: 100%; height: 100%; object-fit: none; object-position: left top; }
+</style>
+</head>
+<body>
+
+<form class="controls" role="search" aria-label="Connect alumni" onsubmit="return false">
+  <div class="search">
+    <label for="q">Search companies</label>
+    <input type="search" id="q" placeholder="Company, technology or crop" autocomplete="off">
+  </div>
+  <div>
+    <label for="tech">Technology</label>
+    <select id="tech"><option value="">All technologies</option></select>
+  </div>
+  <div>
+    <label for="day">Field day</label>
+    <select id="day"><option value="">All field days</option></select>
+  </div>
+</form>
+
+<div class="status">
+  <p class="count" id="count" role="status" aria-live="polite"></p>
+  <button type="button" class="clear" id="clear" hidden>Clear search and filters</button>
+</div>
+
+<ul class="list" id="list"></ul>
+
+<div class="empty" id="empty" hidden>
+  <strong>No companies match</strong>
+  Try a different word, or clear the search and filters.
+</div>
+
+<p class="note" id="note" hidden>Select a company to see what it does, its crops and the field days it took part in. Details come from the guide published for each field day; a field day name links to its guide where one is available.</p>
+
+<noscript><p>The directory needs JavaScript. The full list of past Connect companies is on the UC ANR Connect page.</p></noscript>
+
+<script src="alumni.js"></script>
+<script>
+(function () {
+  var data = window.ALUMNI;
+  if (!data) return;
+
+  var $ = function (id) { return document.getElementById(id); };
+  var q = $('q'), tech = $('tech'), day = $('day'), list = $('list'), count = $('count'), clear = $('clear'), empty = $('empty');
+
+  var days = {};
+  data.fieldDays.forEach(function (d) { days[d.id] = d; });
+
+  // lower case, accents removed, so "canada" finds "Cañada"
+  function fold(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
+  function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+  function dayLabel(d) { return d.place + ', ' + d.date; }
+
+  var companies = data.companies.slice().sort(function (a, b) { return fold(a.name) < fold(b.name) ? -1 : 1; });
+  companies.forEach(function (c) {
+    c.id = fold(c.name).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    c.hay = fold([c.name, c.what, c.crops, c.hq, c.category, c.founded].concat(c.days.map(function (id) { return days[id] ? days[id].place + ' ' + days[id].site + ' ' + days[id].date : ''; })).join(' | '));
+  });
+
+  // menus, each with a count
+  var cats = {};
+  companies.forEach(function (c) { cats[c.category] = (cats[c.category] || 0) + 1; });
+  Object.keys(cats).sort().forEach(function (name) {
+    var o = el('option', null, name + ' (' + cats[name] + ')'); o.value = name; tech.appendChild(o);
+  });
+  data.fieldDays.forEach(function (d) {
+    var n = companies.filter(function (c) { return c.days.indexOf(d.id) > -1; }).length;
+    var o = el('option', null, dayLabel(d) + ' (' + n + ')'); o.value = d.id; day.appendChild(o);
+  });
+
+  var openId = null;   // the company whose box is grown
+  var motion = !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+  // the logo button every tile has; in the open box it sits at the top and shrinks the box again
+  function tile(c, open) {
+    var b = el('button', 'tile');
+    b.type = 'button'; b.id = 't-' + c.id;
+    b.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) b.setAttribute('aria-controls', 'd-' + c.id);
+    // the tile shows the logo alone; the name stays in the button for screen readers,
+    // and shows as text if there is no logo or the file fails to load
+    var name = el('span', 'tile-name', c.name);
+    if (c.logo) {
+      var box = el('span', 'tile-logo'), img = el('img');
+      img.src = c.logo; img.alt = '';
+      img.onerror = function () { box.remove(); name.className = 'tile-name'; };
+      box.appendChild(img); b.appendChild(box);
+      name.className = 'tile-name vh';
+    }
+    b.appendChild(name);
+    b.addEventListener('click', function () { toggle(c.id); });
+    return b;
+  }
+
+  // the details, in order: name, description, website, then technology, crops, based in, founded, field days
+  function detail(c) {
+    var wrap = el('div', 'detail'); wrap.id = 'd-' + c.id;
+    wrap.setAttribute('role', 'region'); wrap.setAttribute('aria-label', c.name + ' details');
+
+    var grid = el('div', 'detail-grid'), main = el('div'), side = el('div');
+    main.appendChild(el('h3', null, c.name));
+    main.appendChild(el('p', 'what', c.what));
+    if (c.url) {
+      var p = el('p', 'site'), a = el('a', null, 'Visit website');
+      a.href = c.url; a.target = '_blank'; a.rel = 'noopener';
+      a.appendChild(el('span', 'vh', ' for ' + c.name + ' (opens in a new tab)'));
+      var arrow = el('span', 'arrow', '→'); arrow.setAttribute('aria-hidden', 'true'); a.appendChild(arrow);
+      p.appendChild(a); main.appendChild(p);
+    }
+
+    var dl = el('dl');
+    [['Technology', c.category], ['Crops', c.crops], ['Based in', c.hq], ['Founded', c.founded]].forEach(function (row) {
+      if (!row[1]) return;
+      var div = el('div'); div.appendChild(el('dt', null, row[0])); div.appendChild(el('dd', null, row[1])); dl.appendChild(div);
+    });
+    side.appendChild(dl);
+    // field days come last and run the full width of the box, so several fit on a line
+    var foot = el('div', 'days-wrap');
+    foot.appendChild(el('p', 'days-label', c.days.length === 1 ? 'Field day' : 'Field days'));
+    var ul = el('ul', 'days');
+    c.days.forEach(function (id) {
+      var d = days[id]; if (!d) return;
+      var item = el('li'), tag;
+      if (d.guide) {
+        tag = el('a', null, dayLabel(d)); tag.href = d.guide; tag.target = '_blank'; tag.rel = 'noopener';
+        tag.title = 'Company guide for the ' + d.place + ' field day (PDF, opens in a new tab)';
+      } else {
+        tag = el('span', null, dayLabel(d));
+      }
+      item.appendChild(tag); ul.appendChild(item);
+    });
+    foot.appendChild(ul);
+
+    grid.appendChild(main); grid.appendChild(side); wrap.appendChild(grid); wrap.appendChild(foot);
+    return wrap;
+  }
+
+  function item(c) {
+    var li = el('li', 'item'), open = c.id === openId;
+    li.style.viewTransitionName = 'c-' + c.id;   // lets the browser grow this box and slide the others
+    if (!open) { li.appendChild(tile(c, false)); return li; }
+
+    li.className = 'item open';
+    var box = el('div', 'box');
+    box.appendChild(tile(c, true));
+    var x = el('button', 'close'); x.type = 'button';
+    x.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg>';
+    x.appendChild(el('span', 'vh', 'Close ' + c.name + ' details'));
+    x.addEventListener('click', function () { toggle(c.id); });
+    box.appendChild(x);
+    box.appendChild(detail(c));
+    li.appendChild(box);
+    return li;
+  }
+
+  function columns() { return getComputedStyle(list).gridTemplateColumns.split(' ').filter(Boolean).length || 1; }
+
+  // grow the open box where its tile was: three columns wide (or the full width on a
+  // narrow wall) and as many rows as its contents need
+  function place(li, index) {
+    var cols = columns(), span = cols >= 4 ? 3 : cols;
+    var col = index % cols + 1, row = Math.floor(index / cols) + 1;
+    var start = Math.min(col, cols - span + 1);
+    li.style.gridColumn = start + ' / span ' + span;
+    li.style.gridRow = row + ' / span 2';
+    var cs = getComputedStyle(list), gap = parseFloat(cs.rowGap) || 0, rowH = parseFloat(cs.getPropertyValue('--row')) || 124;
+    var need = li.firstChild.offsetHeight + 2;   // the box's contents, plus its border
+    var rows = Math.max(2, Math.ceil((need + gap) / (rowH + gap)));
+    li.style.gridRow = row + ' / span ' + rows;
+  }
+
+  function render() {
+    var words = fold(q.value).split(/\s+/).filter(Boolean);
+    var shown = companies.filter(function (c) {
+      if (tech.value && c.category !== tech.value) return false;
+      if (day.value && c.days.indexOf(day.value) === -1) return false;
+      return words.every(function (w) { return c.hay.indexOf(w) > -1; });
+    });
+    if (openId && !shown.some(function (c) { return c.id === openId; })) openId = null;
+    list.textContent = '';
+    var openLi = null, openIndex = -1;
+    shown.forEach(function (c, i) {
+      var li = item(c);
+      if (c.id === openId) { openLi = li; openIndex = i; }
+      list.appendChild(li);
+    });
+    var filtered = !!(words.length || tech.value || day.value);
+    count.textContent = shown.length === 1 ? '1 company' : shown.length + ' companies';
+    if (filtered) count.textContent += ' of ' + companies.length;
+    clear.hidden = !filtered;
+    empty.hidden = shown.length > 0;
+    list.hidden = shown.length === 0;
+    if (openLi) place(openLi, openIndex);
+  }
+
+  // grow a company's box, or shrink it if it is the one that's open
+  function toggle(id) {
+    openId = openId === id ? null : id;
+    function after() {
+      var b = $('t-' + id);
+      if (!b) return;
+      b.focus({ preventScroll: true });
+      if (openId && b.closest('li').scrollIntoView) b.closest('li').scrollIntoView({ block: 'nearest' });
+    }
+    if (motion && document.startViewTransition) {
+      document.startViewTransition(function () { render(); after(); });
+    } else {
+      render(); after();
+    }
+  }
+
+  // Escape anywhere in the open box shrinks it
+  list.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && openId && e.target.closest && e.target.closest('.item.open')) toggle(openId);
+  });
+
+  // the number of columns changes with the width, and the open box's place with it
+  var lastCols = 0, timer;
+  window.addEventListener('resize', function () {
+    clearTimeout(timer);
+    timer = setTimeout(function () {
+      var cols = columns();
+      if (openId && cols !== lastCols) render(); else if (openId) { var li = list.querySelector('.item.open'); if (li) place(li, Array.prototype.indexOf.call(list.children, li)); }
+      lastCols = cols;
+    }, 120);
+  });
+
+  // ?q=, ?tech=, ?day= preset the controls
+  try {
+    var params = new URLSearchParams(location.search);
+    if (params.get('q')) q.value = params.get('q');
+    if (params.get('tech') && cats[params.get('tech')]) tech.value = params.get('tech');
+    if (params.get('day') && days[params.get('day')]) day.value = params.get('day');
+  } catch (e) {}
+
+  q.addEventListener('input', render);
+  tech.addEventListener('change', render);
+  day.addEventListener('change', render);
+  clear.addEventListener('click', function () { q.value = ''; tech.value = ''; day.value = ''; render(); q.focus(); });
+
+  $('note').hidden = false;
+  render();
+  lastCols = columns();
+})();
+</script>
+</body>
+</html>
